@@ -1,13 +1,26 @@
-import type { GameState } from '../core';
+import type { GameState, Move } from '../core';
 import { chooseMove } from './search';
 import type { AiLevel } from './levels';
 
-export interface AiRequest { game: GameState; level: AiLevel }
+export interface AiRequest {
+  id: number;
+  game: GameState;
+  level: AiLevel;
+}
+
+export interface AiResponse {
+  id: number;
+  move?: Move | null;
+  error?: string;
+}
 
 self.onmessage = (event: MessageEvent<AiRequest>) => {
+  const { id, game, level } = event.data;
   try {
-    self.postMessage({ move: chooseMove(event.data.game, event.data.level)?.move ?? null });
+    const response: AiResponse = { id, move: chooseMove(game, level)?.move ?? null };
+    self.postMessage(response);
   } catch {
-    self.postMessage({ error: 'The computer could not finish this turn. You can play it yourself.' });
+    const response: AiResponse = { id, error: 'The computer could not finish this turn. You can play it yourself.' };
+    self.postMessage(response);
   }
 };

@@ -1,11 +1,110 @@
-import type { GameConfig, Line } from './types';
+import type { GameConfig, Line, Point } from './types';
 import { clipLineToBox, lineMatchesBoundary } from '../geom/clipping';
 import type { Segment } from '../geom/segment';
 import { pointOnSegment, segmentLength } from '../geom/segment';
-import { intersectSegments, intersectLines, intersectionKey } from '../geom/intersections';
+import {
+  exactIntersection,
+  exactToPoint,
+  intersectSegments,
+  isExactPointInOrOnBox,
+  isExactPointInsideBox,
+} from '../geom/intersections';
 import { lineKey } from '../geom/lines';
 
 const EPS = 1e-9;
+
+export interface CrossingDetail {
+  key: string;
+  point: Point;
+  /** Number of already-drawn lines passing through this crossing. */
+  existingLines: number;
+  /** Whether the crossing lies strictly inside (0, size)^2. */
+  inside: boolean;
+}
+
+export interface AddedCrossingsSummary {
+  counted: CrossingDetail[];
+  excluded: CrossingDetail[];
+  delta: number;
+}
+
+export interface MultipleIntersection {
+  key: string;
+  point: Point;
+  /** Number of distinct lines meeting at this point (>= 3). */
+  multiplicity: number;
+}
+
+/** Describe every distinct crossing a candidate line makes with existing lines. */
+export function describeAddedCrossings(
+  config: Pick<GameConfig, 'size' | 'scoring'>,
+  lines: Line[],
+  line: Line,
+): AddedCrossingsSummary {
+  if (lines.some((other) => lineKey(other) === lineKey(line))) {
+    return { counted: [], excluded: [], delta: 0 };
+  }
+  if (config.scoring === 'board' && lineMatchesBoundary(line, config.size)) {
+    return { counted: [], excluded: [], delta: 0 };
+  }
+  const map = new Map<string, CrossingDetail>();
+  for (const other of lines) {
+    const hit = exactIntersection(line, other);
+    if (!hit) continue;
+    const existing = map.get(hit.key);
+    if (existing) {
+      existing.existingLines += 1;
+      continue;
+    }
+    const inside = isExactPointInsideBox(hit, config.size);
+    map.set(hit.key, {
+      key: hit.key,
+      point: exactToPoint(hit),
+      existingLines: 1,
+      inside,
+    });
+  }
+  const counted: CrossingDetail[] = [];
+  const excluded: CrossingDetail[] = [];
+  for (const detail of map.values()) {
+    if (config.scoring === 'plane' || detail.inside) counted.push(detail);
+    else excluded.push(detail);
+  }
+  return { counted, excluded, delta: 1 + counted.length };
+}
+
+/** Collect all points where 3 or more lines intersect, using exact integer keys. */
+export function collectMultipleIntersections(
+  lines: Line[],
+  size: number,
+  scoring: 'board' | 'plane',
+): MultipleIntersection[] {
+  const hits = new Map<string, { point: Point; lineIndices: Set<number>; inBox: boolean }>();
+  for (let i = 0; i < lines.length; i += 1) {
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const hit = exactIntersection(lines[i], lines[j]);
+      if (!hit) continue;
+      let entry = hits.get(hit.key);
+      if (!entry) {
+        entry = {
+          point: exactToPoint(hit),
+          lineIndices: new Set<number>(),
+          inBox: isExactPointInOrOnBox(hit, size),
+        };
+        hits.set(hit.key, entry);
+      }
+      entry.lineIndices.add(i);
+      entry.lineIndices.add(j);
+    }
+  }
+  const result: MultipleIntersection[] = [];
+  for (const [key, entry] of hits) {
+    if (entry.lineIndices.size >= 3 && (scoring === 'plane' || entry.inBox)) {
+      result.push({ key, point: entry.point, multiplicity: entry.lineIndices.size });
+    }
+  }
+  return result;
+}
 
 /** A new line adds one room plus one per distinct crossing in the scoring domain. */
 export function addedRooms(config: Pick<GameConfig, 'size' | 'scoring'>, lines: Line[], line: Line): number {
@@ -13,14 +112,11 @@ export function addedRooms(config: Pick<GameConfig, 'size' | 'scoring'>, lines: 
   if (config.scoring === 'board' && lineMatchesBoundary(line, config.size)) return 0;
   const crossings = new Set<string>();
   for (const other of lines) {
-    const key = intersectionKey(line, other);
-    if (key === null) continue;
-    if (config.scoring === 'board') {
-      const point = intersectLines(line, other)!;
-      // Boundary crossings do not divide the new segment into additional pieces.
-      if (point.x <= EPS || point.y <= EPS || point.x >= config.size - EPS || point.y >= config.size - EPS) continue;
-    }
-    crossings.add(key);
+    const hit = exactIntersection(line, other);
+    if (!hit) continue;
+    // Boundary crossings do not divide the new segment into additional pieces.
+    if (config.scoring === 'board' && !isExactPointInsideBox(hit, config.size)) continue;
+    crossings.add(hit.key);
   }
   return 1 + crossings.size;
 }

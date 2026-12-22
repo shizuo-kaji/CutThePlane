@@ -5,8 +5,16 @@ import { pointOnSegment } from './segment';
 
 const EPS = 1e-9;
 
-/** Exact identity of an intersection of integer lattice lines, including off-board points. */
-export function intersectionKey(a: Line, b: Line): string | null {
+/** Exact integer rational intersection of two lattice lines, normalized so d > 0. */
+export interface ExactIntersection {
+  x: number;
+  y: number;
+  d: number;
+  key: string;
+}
+
+/** Exact identity and coordinates of an intersection of integer lattice lines, including off-board points. */
+export function exactIntersection(a: Line, b: Line): ExactIntersection | null {
   const na = normalFromDirection(a.direction);
   const nb = normalFromDirection(b.direction);
   const d = na.dx * nb.dy - na.dy * nb.dx;
@@ -14,7 +22,29 @@ export function intersectionKey(a: Line, b: Line): string | null {
   const x = na.dy * b.c - nb.dy * a.c;
   const y = nb.dx * a.c - na.dx * b.c;
   const divisor = gcd(gcd(x, y), d) * Math.sign(d);
-  return `${x / divisor},${y / divisor},${d / divisor}`;
+  const nx = x / divisor;
+  const ny = y / divisor;
+  const nd = d / divisor;
+  return { x: nx, y: ny, d: nd, key: `${nx},${ny},${nd}` };
+}
+
+/** Exact identity of an intersection of integer lattice lines, including off-board points. */
+export function intersectionKey(a: Line, b: Line): string | null {
+  return exactIntersection(a, b)?.key ?? null;
+}
+
+/** Strictly inside the open square (0, size) x (0, size) using exact integer arithmetic. */
+export function isExactPointInsideBox(hit: ExactIntersection, size: number): boolean {
+  return hit.x > 0 && hit.x < size * hit.d && hit.y > 0 && hit.y < size * hit.d;
+}
+
+/** Inside or on the boundary of the closed square [0, size] x [0, size] using exact integer arithmetic. */
+export function isExactPointInOrOnBox(hit: ExactIntersection, size: number): boolean {
+  return hit.x >= 0 && hit.x <= size * hit.d && hit.y >= 0 && hit.y <= size * hit.d;
+}
+
+export function exactToPoint(hit: ExactIntersection): Point {
+  return { x: hit.x / hit.d, y: hit.y / hit.d };
 }
 
 export function intersectLines(lineA: Line, lineB: Line): Point | null {

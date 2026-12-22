@@ -102,7 +102,17 @@ The computer varies its openings and its choice among similarly promising cuts. 
 
 You can change the level during a match without resetting the board. Opening settings or Help pauses computer play; closing the menu resumes it. Hard may think a little longer. These are practice opponents, not a guarantee of perfect play.
 
-Games are played on one device. Online multiplayer and saved matches are not available, so reloading or closing the page ends the current session.
+Games are played on one device. Sessions auto-save in `localStorage`, and you can copy a **Share** link (URL hash) or export the board as **SVG**, **PNG**, or **LaTeX / TikZ** code.
+
+## Highlights & tools
+
+- **Mini-Puzzles:** five curated tactical challenges covering crossings, triple points, off-board intersections, capacity defense, and simple-plane parity.
+- **Move history & replay:** undo, redo, or jump directly to any past position in the timeline.
+- **Live crossing preview:** highlights every counted crossing (and marks shared triple-point crossings) with the insertion formula `1 + j crossings → +k rooms`. On touchscreens, tapping previews first and asks you to confirm before committing.
+- **Computer playback controls:** pause, resume, step one move at a time, and switch between Slow, Normal, and Fast speeds when watching or playing against the computer.
+- **Math Analysis view:** inspect the direction count vector `m`, the simple-arrangement formula, theoretical infinite-plane DP outcomes, and live legal/safe move counts.
+- **Themes & languages:** switch between **Light**, **Dark**, and **High contrast** themes (with colorblind-safe circle/square move markers), and toggle **English / 日本語**.
+- **Zoom & pan:** in whole-plane mode, scroll to zoom, use `+` / `−`, drag to pan (or toggle **Pan**), and click the off-screen badge to fit all intersections.
 
 ## Behind the game: line arrangements
 

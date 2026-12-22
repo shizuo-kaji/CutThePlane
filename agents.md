@@ -161,9 +161,11 @@ interface GameState {
 
 ---
 
-## 12. Current Status (GitHub Pages MVP)
-- Local hot‑seat gameplay, move validation, and region counting are implemented in TypeScript with Zustand state management.
-- UI includes HUD, controls, player panel with current indicator and AI toggles, Help modal, and Game Over modal plus footer link to the GitHub repository.
-- Alpha–beta AI opponent (depth-3, heuristic pruning) can be toggled per player seat; automatically performs moves when it is that player’s turn.
-- GitHub Actions workflow builds with Vite and deploys to GitHub Pages (`https://shizuo-kaji.github.io/CutThePlane/`).
-- Remaining MVP gaps: keyboard accessibility, illegal‑move undo history, custom presets UI polish, and performance optimisations for large boards.
+## 12. Current Status (GitHub Pages Release)
+- **Rules & Exact Geometry (`src/core/`, `src/geom/`):** Local hot-seat and computer play across Classic board, Simple plane, Race, and Limited lines presets. Exact integer rational intersections (`exactIntersection`, `isExactPointInsideBox`) power `addedRooms`, `describeAddedCrossings`, and `collectMultipleIntersections` without floating-point epsilon ambiguity.
+- **Simple Whole-Plane DP Solver (`src/core/simplePlaneSolver.ts`):** Canonical symmetry-reduced memoized negamax solver for simple whole-plane arrangements (`R = 1 + Σmᵢ + Σmᵢmⱼ`).
+- **AI Engine (`src/ai/`):** `PositionModel` caches geometry with dense integer intersection IDs and reusable stamp arrays (zero per-move `Set<string>` allocation). `chooseMove` combines immediate tactics, exact endgame search (`<= 14` sensible moves), bounded-depth alpha-beta endgame search (when headroom `<= 8`), simple-plane DP priors/horizon values, and rule-aware MCTS rollouts, running inside a persistent Web Worker (`src/ai/workerClient.ts`).
+- **Persistence, Sharing, Export & Puzzles:** `localStorage` auto-save and URL hash serialization (`src/core/serialization.ts`), SVG / PNG / LaTeX TikZ export (`src/core/export.ts`), and 5 verified mini-puzzles (`src/core/puzzles.ts`).
+- **UI/UX (`src/ui/`, `src/i18n/`):** Full EN/JA i18n, CSS-token Light / Dark / High-contrast themes with colorblind-safe circle/square markers, touch preview-and-confirm, keyboard navigation and shortcuts (`0–8`, `Ctrl/Cmd+Z`, `Esc`), whole-plane zoom/pan with off-screen indicator, move history/replay, AI playback controls, and live Math Analysis panel.
+- **Testing:** Vitest unit, property, differential AI, serialization, puzzle, export, i18n parity, and SSR render smoke tests across `src/core/__tests__/`, `src/ai/__tests__/`, and `src/ui/__tests__/`.
+- **Deployment:** GitHub Actions builds with Vite (`tsc -b && vite build`) and deploys to GitHub Pages (`https://shizuo-kaji.github.io/CutThePlane/`).

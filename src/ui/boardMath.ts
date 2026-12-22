@@ -34,6 +34,59 @@ export function clipToViewport(line: Line, view: Viewport): Segment | null {
   return clipped ? { a: { x: clipped.a.x + view.minX, y: clipped.a.y + view.minY }, b: { x: clipped.b.x + view.minX, y: clipped.b.y + view.minY } } : null;
 }
 
+export function zoomViewport(view: Viewport, factor: number, anchorWorld: Point, boardSize: number): Viewport {
+  const minSize = 1.5;
+  const maxSize = Math.max(boardSize * 40, 400);
+  const nextSize = clamp(view.size * factor, minSize, maxSize);
+  const rx = (anchorWorld.x - view.minX) / view.size;
+  const ry = (anchorWorld.y - view.minY) / view.size;
+  return {
+    minX: anchorWorld.x - rx * nextSize,
+    minY: anchorWorld.y - ry * nextSize,
+    size: nextSize,
+  };
+}
+
+export function panViewport(view: Viewport, deltaWorldX: number, deltaWorldY: number): Viewport {
+  return {
+    minX: view.minX - deltaWorldX,
+    minY: view.minY - deltaWorldY,
+    size: view.size,
+  };
+}
+
+export type OffscreenDir = 'N' | 'S' | 'E' | 'W' | 'NE' | 'NW' | 'SE' | 'SW';
+
+export function countOffscreenIntersections(
+  lines: Line[],
+  view: Viewport,
+): { total: number; directions: OffscreenDir[] } {
+  const seen = new Set<string>();
+  const dirs = new Set<OffscreenDir>();
+  const maxX = view.minX + view.size;
+  const maxY = view.minY + view.size;
+  let total = 0;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const p = intersectLines(lines[i], lines[j]);
+      if (!p) continue;
+      const key = `${Math.round(p.x * 1e6)},${Math.round(p.y * 1e6)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const west = p.x < view.minX;
+      const east = p.x > maxX;
+      const south = p.y < view.minY;
+      const north = p.y > maxY;
+      if (!west && !east && !south && !north) continue;
+      total += 1;
+      const dir = `${north ? 'N' : south ? 'S' : ''}${east ? 'E' : west ? 'W' : ''}` as OffscreenDir;
+      dirs.add(dir);
+    }
+  }
+  return { total, directions: [...dirs] };
+}
+
 /** Convex pieces for quiet region shading; the scoring engine is independent of this display. */
 export function roomPolygons(lines: Line[], view: Viewport): Point[][] {
   let polygons: Point[][] = [[{ x: view.minX, y: view.minY }, { x: view.minX + view.size, y: view.minY }, { x: view.minX + view.size, y: view.minY + view.size }, { x: view.minX, y: view.minY + view.size }]];

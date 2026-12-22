@@ -1,4 +1,6 @@
 import { applyMove } from '../core/state';
+import { solveSimplePlane } from '../core/simplePlaneSolver';
+import type { SimplePlaneAnalysis } from '../core/simplePlaneSolver';
 import type { GameState, Move, PlayerIndex } from '../core/types';
 import { AI_LEVELS } from './levels';
 import type { AiLevel } from './levels';
@@ -29,20 +31,23 @@ function randomGenerator(seed: number): () => number {
 
 function weightedPick<T>(values: T[], weight: (value: T) => number, random: () => number): T {
   const weights = values.map(weight);
-  let cursor = random() * weights.reduce((sum, w) => sum + w, 0);
+  const sum = weights.reduce((acc, w) => acc + w, 0);
+  if (!(sum > 0)) return values[Math.floor(random() * values.length)];
+  let cursor = random() * sum;
   for (let i = 0; i < values.length; i++) { cursor -= weights[i]; if (cursor <= 0) return values[i]; }
   return values[values.length - 1];
 }
 
 /** Keep different directions AND room increases, rather than the first few lines in grid order. */
-function shortlist(moves: SearchMove[], width: number, random: () => number): SearchMove[] {
-  if (moves.length <= width) return [...moves].sort((a, b) => b.style - a.style);
+function shortlist(moves: SearchMove[], width: number, random: () => number, dpBoost?: Map<number, number>): SearchMove[] {
+  if (moves.length <= width) return [...moves].sort((a, b) => (b.style + (dpBoost?.get(b.direction) ?? 0)) - (a.style + (dpBoost?.get(a.direction) ?? 0)));
   const groups = new Map<string, { move: SearchMove; rank: number }[]>();
   for (const move of moves) {
     const key = `${move.direction}:${move.gain}:${move.outcome}`;
     if (!groups.has(key)) groups.set(key, []);
+    const bias = move.style + (dpBoost?.get(move.direction) ?? 0);
     // Random priorities retain varied positions, with a soft preference for readable cuts.
-    groups.get(key)!.push({ move, rank: -Math.log(Math.max(random(), 1e-9)) / Math.exp(3 * move.style) });
+    groups.get(key)!.push({ move, rank: -Math.log(Math.max(random(), 1e-9)) / Math.exp(3 * bias) });
   }
   const buckets = [...groups.values()].map((bucket) => bucket.sort((a, b) => a.rank - b.rank));
   // A shuffled round-robin prevents a direction or low increment from owning the search width.
@@ -56,6 +61,24 @@ function shortlist(moves: SearchMove[], width: number, random: () => number): Se
     }
     if (!added) break;
   }
+  return result;
+}
+
+/** Deduplicate moves with identical (direction, gain, outcome) for heuristic tactical search. */
+function dedupeEquivalence(moves: SearchMove[], rule: 'avoidance' | 'race', perClass = 2): SearchMove[] {
+  const buckets = new Map<string, SearchMove[]>();
+  for (const move of moves) {
+    const key = `${move.direction}:${move.gain}:${move.outcome}`;
+    let list = buckets.get(key);
+    if (!list) { list = []; buckets.set(key, list); }
+    list.push(move);
+  }
+  const result: SearchMove[] = [];
+  for (const list of buckets.values()) {
+    list.sort((a, b) => b.style - a.style);
+    for (let i = 0; i < Math.min(perClass, list.length); i++) result.push(list[i]);
+  }
+  result.sort((a, b) => rule === 'race' ? (b.gain - a.gain || b.style - a.style) : (a.gain - b.gain || b.style - a.style));
   return result;
 }
 
@@ -85,15 +108,37 @@ export function chooseMove(game: GameState, level: AiLevel = 'normal', options: 
   };
   if (level === 'easy') return finish(weightedPick(rootAnalysis.sensible, habitWeight, random));
 
+  // Optional DP guidance for simple whole-plane arrangements (never overrides lattice legality).
+  const isSimplePlane = game.config.scoring === 'plane' && !game.config.allowTriplePoints;
+  let dpAnalysis: SimplePlaneAnalysis | null = null;
+  const dpBoost = new Map<number, number>();
+  const dpMemo = new Map<string, 1 | 0 | -1>();
+  if (isSimplePlane && Date.now() < deadline) {
+    dpAnalysis = solveSimplePlane(game.config, model.initial.counts, {
+      maxStates: 25_000,
+      maxDepth: 120,
+      checkBudget,
+      memo: dpMemo,
+    });
+    if (dpAnalysis.applicable && dpAnalysis.solved) {
+      for (const dirEval of dpAnalysis.directions) {
+        if (!dirEval.available) continue;
+        if (dirEval.outcome === 'win') dpBoost.set(dirEval.directionIndex, 0.9);
+        else if (dirEval.outcome === 'draw') dpBoost.set(dirEval.directionIndex, 0.25);
+        else if (dirEval.outcome === 'loss') dpBoost.set(dirEval.directionIndex, -0.6);
+      }
+    }
+  }
+
   const makeNode = (position: SearchPosition, analysis: PositionAnalysis): Node => ({
     position, analysis, visits: 0,
-    edges: shortlist(analysis.sensible, settings.width, random).map((move) => ({ move, visits: 0, total: 0 })),
+    edges: shortlist(analysis.sensible, settings.width, random, position === model.initial ? dpBoost : undefined).map((move) => ({ move, visits: 0, total: 0 })),
   });
   const root = makeNode(model.initial, rootAnalysis);
   const known = new Map<number, number>();
 
   // Solve small finite endgames exactly. Timeout never caches a partial answer as exact.
-  if (level === 'hard' && rootAnalysis.sensible.length <= 12) {
+  if (level === 'hard' && rootAnalysis.sensible.length <= 14) {
     const exactDeadline = Math.min(deadline, Date.now() + Math.max(0, (deadline - Date.now()) * 0.5));
     const memo = new Map<string, number>();
     const solve = (position: SearchPosition): number => {
@@ -119,6 +164,62 @@ export function chooseMove(game: GameState, level: AiLevel = 'normal', options: 
     if (wins.length) return finish(naturalPick(wins), true);
   }
 
+  // Bounded-depth alpha-beta endgame search for Hard when remaining room headroom is small.
+  const headroom = game.config.targetRooms - game.rooms;
+  if (level === 'hard' && headroom <= 8 && Date.now() < deadline) {
+    const abDeadline = Math.min(deadline, Date.now() + Math.max(0, (deadline - Date.now()) * 0.4));
+    const abMemo = new Map<string, { depth: number; value: number; flag: 'exact' | 'lower' | 'upper' }>();
+    const checkAb = () => { if (Date.now() >= abDeadline) throw TIMEOUT; };
+    const negamax = (position: SearchPosition, depth: number, alpha: number, beta: number): number => {
+      checkAb();
+      if (position.winner !== undefined) return valueFor(position.winner, position.turn);
+      const analysis = model.analyze(position, checkAb);
+      if (analysis.forced !== undefined) return valueFor(analysis.forced, position.turn);
+      if (depth <= 0) return 0;
+      const origAlpha = alpha;
+      const key = `${[...position.played].sort((a, b) => a - b).join(',')}`;
+      const cached = abMemo.get(key);
+      if (cached && cached.depth >= depth) {
+        if (cached.flag === 'exact') return cached.value;
+        if (cached.flag === 'lower') alpha = Math.max(alpha, cached.value);
+        else beta = Math.min(beta, cached.value);
+        if (alpha >= beta) return cached.value;
+      }
+      const ordered = analysis.sensible.length > 14
+        ? dedupeEquivalence(analysis.sensible, game.config.rule, 2)
+        : [...analysis.sensible].sort((a, b) => game.config.rule === 'race' ? (b.gain - a.gain) : (a.gain - b.gain));
+      let best = -Infinity;
+      for (const move of ordered) {
+        const val = -negamax(model.advance(position, move), depth - 1, -beta, -alpha);
+        if (val > best) best = val;
+        if (val > alpha) alpha = val;
+        if (alpha >= beta) break;
+      }
+      const flag: 'exact' | 'lower' | 'upper' = best <= origAlpha ? 'upper' : best >= beta ? 'lower' : 'exact';
+      abMemo.set(key, { depth, value: best, flag });
+      return best;
+    };
+    const rootCandidates = dedupeEquivalence(rootAnalysis.sensible, game.config.rule, 2);
+    const heuristicAb = new Map<number, number>();
+    try {
+      for (let d = 2; d <= 5; d++) {
+        const passScores = new Map<number, number>();
+        for (const move of rootCandidates) {
+          passScores.set(move.id, -negamax(model.advance(model.initial, move), d - 1, -1, 1));
+        }
+        passScores.forEach((v, id) => heuristicAb.set(id, v));
+      }
+    } catch (error) { if (error !== TIMEOUT) throw error; }
+    // Use heuristic AB scores as soft priors on matching root edges (never claim solved=true).
+    if (heuristicAb.size > 0) {
+      for (const edge of root.edges) {
+        const val = heuristicAb.get(edge.move.id);
+        if (val === 1) edge.total += 0.6;
+        else if (val === -1) edge.total -= 0.6;
+      }
+    }
+  }
+
   // Check every shortlisted reply before statistical search, so an obvious trap has a firm value.
   try {
     for (const edge of root.edges) {
@@ -133,14 +234,46 @@ export function chooseMove(game: GameState, level: AiLevel = 'normal', options: 
   const immediateTactics = root.edges.filter((e) => e.known === 1);
   if (immediateTactics.length) return finish(naturalPick(immediateTactics.map((e) => e.move)), true);
 
+  const horizonEval = (position: SearchPosition, analysis: PositionAnalysis): number => {
+    if (isSimplePlane && dpAnalysis?.applicable) {
+      const dp = solveSimplePlane(game.config, position.counts, {
+        maxStates: 4_000,
+        maxDepth: 60,
+        checkBudget,
+        memo: dpMemo,
+      });
+      if (dp.solved && dp.value !== null) {
+        const sideSign = position.turn === game.turn ? 1 : -1;
+        return 0.5 * sideSign * dp.value;
+      }
+    }
+    const rem = Math.max(1, game.config.targetRooms - position.rooms);
+    const avgGain = analysis.moves.length
+      ? analysis.moves.reduce((sum, m) => sum + m.gain, 0) / analysis.moves.length
+      : 1;
+    // Mild parity/mobility estimate at unresolved horizon, strictly within [-0.2, 0.2].
+    const estPlies = Math.round(rem / Math.max(1, avgGain));
+    const sideSign = position.turn === game.turn ? 1 : -1;
+    const parityBias = game.config.rule === 'race'
+      ? (estPlies % 2 === 1 ? 0.12 : -0.12)
+      : (estPlies % 2 === 0 ? 0.1 : -0.1);
+    return sideSign * parityBias;
+  };
+
   const rollout = (initial: SearchPosition): number => {
     let position = initial;
     for (let depth = 0; depth < settings.rolloutDepth; depth++) {
       checkBudget();
       const analysis = model.analyze(position, checkBudget);
       if (analysis.forced !== undefined) return valueFor(analysis.forced, game.turn);
-      // Both simulated players recognize immediate wins and avoid immediately losing cuts.
-      const move = weightedPick(analysis.sensible, (m) => Math.exp(1.5 * m.style), random);
+      if (depth === settings.rolloutDepth - 1) return horizonEval(position, analysis);
+      const rem = Math.max(1, game.config.targetRooms - position.rooms);
+      const biasScale = rem <= 8 ? 1.1 : 0.45;
+      // Both simulated players recognize immediate wins, avoid immediately losing cuts, and respect the rule.
+      const move = weightedPick(analysis.sensible, (m) => {
+        const ruleIntent = game.config.rule === 'race' ? m.gain / rem : -m.gain / rem;
+        return Math.exp(1.5 * m.style + biasScale * ruleIntent);
+      }, random);
       position = model.advance(position, move);
     }
     return 0; // Unresolved horizon, never reported as a proven draw.
@@ -160,7 +293,8 @@ export function chooseMove(game: GameState, level: AiLevel = 'normal', options: 
         for (const edge of node.edges) {
           const mean = edge.known ?? (edge.visits ? edge.total / edge.visits : 0);
           const exploration = 1.2 * Math.sqrt(Math.log(node.visits + 2) / (edge.visits + 1));
-          const prior = (0.15 + 0.15 * edge.move.style) / (edge.visits + 1);
+          const dpPrior = node === root ? (dpBoost.get(edge.move.direction) ?? 0) * 0.25 : 0;
+          const prior = (0.15 + 0.15 * edge.move.style + dpPrior) / (edge.visits + 1);
           const score = sign * mean + exploration + prior + random() * 0.0001;
           if (score > best) { best = score; selected = edge; }
         }
