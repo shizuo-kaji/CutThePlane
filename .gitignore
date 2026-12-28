@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local research notes and agent files
+/research/
+/.claude/
+AGENTS.md
+agents.md
+HANDOFF.md
+desktop.ini
