@@ -4,6 +4,8 @@ Take turns drawing lines and creating rooms. Can you leave your opponent with th
 
 **[Play in your browser](https://shizuo-kaji.github.io/CutThePlane/)** — play with a friend on the same device, challenge the computer, or watch two computers play.
 
+[![Cut the Plane overview diagram: insertion rule, simple vs. triple-point crossings, board vs. whole-plane scoring, and simple whole-plane DP intuition](public/assets/scheme.svg)](public/assets/scheme.svg)
+
 ## Your first game
 
 The game opens with **Classic board** rules: two human players, a target of **20 rooms**, and horizontal, vertical, and diagonal cuts.
