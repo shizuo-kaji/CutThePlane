@@ -192,10 +192,10 @@ function App() {
       <header className="app-header">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-          <span>
+          <h1 className="brand-title">
             Cut the Plane<span className="brand-period">.</span>
             <small>{t('brand.subtitle')}</small>
-          </span>
+          </h1>
         </div>
         <nav aria-label={t('nav.mainMenu')}>
           <div className="header-utility">
@@ -243,14 +243,6 @@ function App() {
       </header>
 
       <main>
-        <div className="page-heading">
-          <div>
-            <span className="eyebrow">{t('hero.eyebrow')}</span>
-            <h1>{t('hero.title')}</h1>
-          </div>
-          <span className="local-badge"><span />{t('hero.localBadge')}</span>
-        </div>
-
         {activePuzzle && (
           <div className="puzzle-banner" role="region" aria-label={t('puzzle.bannerLabel')}>
             <div className="puzzle-banner-text">

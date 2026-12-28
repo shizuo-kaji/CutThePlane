@@ -180,46 +180,15 @@
   font-size: 11px;
 }
 
-.page-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 28px 0 22px;
+.brand-title {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
 }
 
-.eyebrow {
-  font-size: 9px;
-  font-weight: 650;
-  letter-spacing: 1.8px;
-  color: var(--text-subtle);
-}
-
-.page-heading h1 {
-  font-family: Georgia, 'Times New Roman', 'Hiragino Mincho ProN', serif;
-  font-size: 34px;
-  font-weight: 400;
-  letter-spacing: -1px;
-  line-height: 1.3;
-  margin-top: 5px;
-}
-
-.local-badge {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 9px;
-  letter-spacing: 1.6px;
-  font-weight: 600;
-  white-space: nowrap;
-  color: var(--text-muted);
-}
-
-.local-badge > span {
-  width: 6px;
-  height: 6px;
-  background: var(--accent-bar);
-  border-radius: 50%;
+.app main {
+  padding-top: 24px;
 }
 
 .puzzle-banner {
@@ -1498,12 +1467,6 @@
   .app-header {
     padding: 18px 0;
   }
-  .page-heading {
-    padding: 20px 0 18px;
-  }
-  .page-heading h1 {
-    font-size: 30px;
-  }
   .app-main {
     grid-template-columns: minmax(0, 1fr) 296px;
     gap: 28px;
@@ -1521,17 +1484,11 @@
     grid-template-columns: minmax(0, 1fr) 268px;
     gap: 20px;
   }
-  .page-heading h1 {
-    font-size: 29px;
-  }
   .display-options {
     margin-left: 0;
   }
   .score-number {
     font-size: 64px;
-  }
-  .local-badge {
-    display: none;
   }
 }
 
@@ -1573,11 +1530,8 @@
     font-size: 11px;
     min-height: 34px;
   }
-  .page-heading {
-    padding: 18px 0 14px;
-  }
-  .page-heading h1 {
-    font-size: 25px;
+  .app main {
+    padding-top: 16px;
   }
   .app-main {
     display: grid;
@@ -1699,9 +1653,6 @@
 @media (max-width: 400px) {
   #root {
     padding: 0 10px;
-  }
-  .page-heading h1 {
-    font-size: 22px;
   }
   .brand {
     font-size: 18px;
